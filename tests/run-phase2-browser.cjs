@@ -100,13 +100,18 @@ async function run() {
 
     await symbol('418660.KS');assert(!await evaluate(`document.querySelector('[aria-label="중개형 ISA · 일반형"]').disabled`));assert(await evaluate(`document.querySelector('[aria-label="연금저축펀드"]').disabled`));
     await symbol('360750.KS');assert(!await evaluate(`document.querySelector('[aria-label="연금저축펀드"]').disabled`));
-    await evaluate(`document.querySelector('[aria-label="중개형 ISA · 일반형"]').click()`);await input('초기 투자금','30000000');before=await replyNumber();await evaluate(`document.querySelector('.run').click()`);await newResult(before,`window.__phaseLastReply.result.accountReport.kind==='isa'`);await ready();
-    current=await result();assert.equal(current.accountReport.approved,20000000);assert.equal(current.accountReport.blocked,10000000);assert(current.tax.settlement);assert.equal(current.tax.settlement.minimumHoldingDate,'2024-01-04');
+    await evaluate(`document.querySelector('[aria-label="중개형 ISA · 일반형"]').click()`);
+    await input('초기 투자금','110000000');
+    assert.equal(await evaluate(`document.getElementById('initial-capital-amount')?.textContent`),'1억 1천만원');
+    assert.equal(await evaluate(`document.querySelector('[aria-label="초기 투자금"]').value`),'110000000');
+    before=await replyNumber();await evaluate(`document.querySelector('.run').click()`);await newResult(before,`window.__phaseLastReply.result.accountReport.kind==='isa'`);await ready();
+    current=await result();assert.equal(current.accountReport.approved,110000000);assert.equal(current.accountReport.blocked,0);assert(current.tax.settlement);assert.equal(current.tax.settlement.minimumHoldingDate,'2024-01-04');
     assert.equal(current.tax.settlement.deduction,0);assert(current.tax.warnings.some(warning=>warning.includes('사용자')));
-    assert.match(await evaluate(`document.querySelector('.phase-contribution-summary').textContent`),/20,000,000/);
-    before=await replyNumber();await evaluate(`document.querySelector('[aria-label="연금저축펀드"]').click()`);await newResult(before,`window.__phaseLastReply.result.accountReport.kind==='pension'`);await ready();current=await result();assert.equal(current.accountReport.approved,18000000);assert.equal(current.accountReport.blocked,12000000);assert.equal(current.tax.settlement.principal,18000000);
+    assert(Math.abs(current.tax.settlement.tax-8167500)<1e-7);
+    assert.match(await evaluate(`document.querySelector('.phase-contribution-summary').textContent`),/110,000,000.*제한 없음/);
+    before=await replyNumber();await evaluate(`document.querySelector('[aria-label="연금저축펀드"]').click()`);await newResult(before,`window.__phaseLastReply.result.accountReport.kind==='pension'`);await ready();current=await result();assert.equal(current.accountReport.approved,18000000);assert.equal(current.accountReport.blocked,92000000);assert.equal(current.tax.settlement.principal,18000000);
     assert.match(await evaluate(`document.querySelector('.phase-settlement').textContent`),/전액 중도인출/);
-    pass('추가 국내 ETF 계좌 허용·ISA2천만원/연금1천8백만원 부분 승인·차단·정산 타임라인');
+    pass('ISA 1억 1천만원 표시·전액 납입·정산과 연금저축 1천8백만원 부분 승인');
 
     await symbol('133690.KS');assert(!await evaluate(`document.querySelector('[aria-label="연금저축펀드"]').disabled`));before=await replyNumber();await evaluate(`document.querySelector('.run').click()`);await newResult(before,`window.__phaseLastReply.result.accountReport.kind==='pension'`);await ready();
     await symbol('TQQQ');assert.equal(await evaluate(`document.querySelector('[name="backtest-account"]:checked').value`),'pension');assert(await evaluate(`document.querySelector('.run').disabled`));assert.match(await evaluate(`document.querySelector('.phase2-settings').textContent`),/다시 선택/);

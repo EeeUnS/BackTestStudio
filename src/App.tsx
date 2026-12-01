@@ -30,6 +30,22 @@ import type { TimelineEvent } from './chart/events.ts';
 import { anniversary, holdingWindow, HoldingPeriodControls, HoldingPeriodDesign } from './components/HoldingPeriodDesign.tsx';
 import type { HoldingWindow } from './components/HoldingPeriodDesign.tsx';
 
+function formatInitialWon(amount: number): string {
+  if (!Number.isFinite(amount) || amount < 1) return '';
+  if (!Number.isSafeInteger(amount)) return `${amount.toLocaleString('ko-KR', { maximumFractionDigits: 20 })}원`;
+  const units = [[1e12, '조'], [1e8, '억'], [1e4, '만'], [1, '']] as const;
+  const parts: string[] = [];
+  let remainder = amount;
+  for (const [divisor, unit] of units) {
+    const count = Math.floor(remainder / divisor);
+    if (count === 0) continue;
+    remainder %= divisor;
+    const digits = count % 1000 === 0 ? `${count / 1000}천` : count.toLocaleString('ko-KR');
+    parts.push(`${digits}${unit}`);
+  }
+  return `${parts.join(' ')}원`;
+}
+
 export function App({ holdingPreview = false }: { holdingPreview?: boolean }) {
   const [symbol, setSymbol] = useState<SymbolCode>('TQQQ');
   const [response, setResponse] = useState<MarketResponse>();
@@ -145,6 +161,7 @@ function Workspace({ symbol, response, loading, error, onSymbol, phaseSettings,o
   const [vrWithdrawalStart, setVrWithdrawalStart] = useState('');
   const [vrTick, setVrTick] = useState(instrument.currency === 'USD' ? '0.01' : '5');
   const [capital, setCapital] = useState(instrument.currency === 'USD' ? '10000' : '10000000');
+  const capitalLabel = instrument.currency === 'KRW' && kind !== 'dca' ? formatInitialWon(Number(capital)) : '';
   const [contribution, setContribution] = useState(instrument.currency === 'USD' ? '250' : '250000');
   const [interval, setInterval] = useState<'weekly' | 'biweekly' | 'monthly'>('monthly');
   const [start, setStart] = useState('');
@@ -279,7 +296,10 @@ function Workspace({ symbol, response, loading, error, onSymbol, phaseSettings,o
       <h2><b>02</b> 투자 전략</h2>
       <form onSubmit={event => { event.preventDefault(); setActive(true); setRun(value => value + 1); }}>
         <label className="field">전략 선택<select aria-label="전략 선택" value={kind} onChange={event => { setKind(event.target.value); }}><option value="hold">일시불 장기투자</option><option value="dca">일반 적립식 투자</option><option value="sma200">200일 이동평균선 돌파</option><option value="nasdaq-sma200">나스닥100 200일 이동평균선 돌파</option><option value="infinite">무한매수법 V3.0 · 참고 재현</option><option value="vr">VR 5.0 · 참고 재현</option></select></label>
-        <label className="field">초기 투자금 · {instrument.currency}<input aria-label="초기 투자금" type="number" min="1" step="any" required value={capital} onChange={event => { setCapital(event.target.value); }} disabled={kind === 'dca'} /></label>
+        <label className="field">초기 투자금 · {instrument.currency}
+          <input aria-label="초기 투자금" aria-describedby={capitalLabel ? 'initial-capital-amount' : undefined} type="number" min="1" step="any" required value={capital} onChange={event => { setCapital(event.target.value); }} disabled={kind === 'dca'} />
+          {capitalLabel && <small id="initial-capital-amount">{capitalLabel}</small>}
+        </label>
         {kind === 'sma200' && <p className="hint">종가가 200거래일 단순이동평균선 위로 올라가면 매수하고 아래로 내려가면 전량 매도합니다. 다음 거래일 시가에 체결하며, 추정 구간에서는 다음 거래일 추정 종가를 사용합니다.</p>}
         {usesNasdaq && <>
           <p className="hint">나스닥100 종가가 지수의 200일선 위로 올라가면 선택 종목을 매수하고, 아래로 내려가면 전량 매도합니다. 지수 신호일 이후 첫 종목 거래일의 시가로 체결합니다. 추정 구간은 추정 종가로 체결합니다.</p>

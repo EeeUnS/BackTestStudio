@@ -30,7 +30,7 @@ export function Phase2Settings({ symbol, currency, value, onChange }: Phase2Sett
       <option value="fifo">선입선출</option><option value="average">이동평균</option>
     </select><small>{currency === 'USD' ? '세금용 취득원가만 변경합니다. 전략 매매 판단의 평단은 유지합니다.' : '국내 ETF는 상품의 보유기간 과세 규칙을 사용합니다. 해외주식 원가 선택을 적용하지 않습니다.'}</small></label>}
     {value.account === 'general' && <p className="phase-note">세금은 기본적으로 종료일 종가에 잔여 주식을 전량 매도하는 기준으로 계산합니다. 아래 정산 결과에서 다른 시나리오와 비교할 수 있습니다.</p>}
-    {value.account === 'isa' && <p className="phase-note">선택 시작일에 신규 개설합니다. 투자 종료 후 전량 매도하고, 결제와 가입 의무기간을 충족한 뒤 정상 해지하는 모형입니다. 사용자 지정: 세금 계산의 공제액은 0원이며 실제 ISA 제도와 다른 가정입니다. 납입한도는 유지합니다.</p>}
+    {value.account === 'isa' && <p className="phase-note">선택 시작일에 신규 개설합니다. 투자 종료 후 전량 매도하고, 결제와 가입 의무기간을 충족한 뒤 정상 해지하는 모형입니다. 이 백테스트는 납입한도 없이 요청한 납입액 전액을 반영하고 세금 공제액은 0원으로 계산합니다.</p>}
     {value.account === 'pension' && <p className="phase-note">세액공제를 받지 않은 원금과 운용수익을 구분합니다. 정상 연금 수령이나 세액공제 환급금은 계산하지 않습니다.</p>}
     <p className="phase-settings-foot">매매차익 과세 반영 · 분배금 과세 미반영<br />현재 규칙을 과거 전체 기간에 고정 적용하는 제한 모형입니다.</p>
   </div></details>

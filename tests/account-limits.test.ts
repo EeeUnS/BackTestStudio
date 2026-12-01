@@ -7,15 +7,13 @@ const bar=(date:string,price=10000)=>({date,open:price,high:price,low:price,clos
 function data(dates:string[],symbol:ExecutionData['symbol']='133690.KS'):ExecutionData { return {symbol,currency:'KRW',version:'account-limits',bars:dates.map(date=>bar(date)),splits:[],distributions:[]}; }
 const near=(actual:number,expected:number)=>assert(Math.abs(actual-expected)<1e-7,`${actual} != ${expected}`);
 
-test('ISA 연간 일부 승인·미사용 이월·누적1억원 한도, 차단분 자동 재시도 없음',()=>{
+test('ISA는 같은 해와 이후 연도에 누적 1억원을 넘어도 전액 승인',()=>{
   const ledger=createContributionLedger('isa','2026-11-14');
-  assert.equal(ledger.approve('2026-11-16',10000000,'initial'),10000000);
-  assert.equal(ledger.approve('2028-01-03',80000000,'dca'),50000000);
-  assert.equal(ledger.approve('2029-01-02',20000000,'dca'),20000000);
-  assert.equal(ledger.approve('2030-01-02',30000000,'dca'),20000000);
-  assert.equal(ledger.approve('2031-01-02',1,'dca'),0);
-  assert.equal(ledger.entries.reduce((sum,entry)=>sum+entry.approved,0),100000000);
-  assert.equal(ledger.entries[1].blocked,30000000);
+  assert.equal(ledger.approve('2026-11-16',80000000,'initial'),80000000);
+  assert.equal(ledger.approve('2026-12-01',30000000,'dca'),30000000);
+  assert.equal(ledger.approve('2027-01-04',80000000,'dca'),80000000);
+  assert.equal(ledger.entries.reduce((sum,entry)=>sum+entry.approved,0),190000000);
+  assert(ledger.entries.every(entry=>entry.blocked===0));
 });
 test('연금저축은 연1800만원·미사용한도 이월 없음',()=>{
   const ledger=createContributionLedger('pension','2026-11-14');
@@ -24,30 +22,31 @@ test('연금저축은 연1800만원·미사용한도 이월 없음',()=>{
   assert.equal(ledger.approve('2028-01-03',30000000,'dca'),18000000);
   assert.equal(ledger.approve('2028-02-01',100,'dca'),0);
 });
-test('초기 일시금 초과는승인금만 원장·XIRR투입금·CAGR에 반영',()=>{
-  const result=runBacktest(data(['2026-11-02','2026-11-03']),{start:'2026-11-02',end:'2026-11-03',account:'isa',strategy:{kind:'hold',capital:50000000}});
-  assert.equal(result.days[0].deposited,20000000);
-  assert.equal(result.days[0].quantity,2000);
-  assert.equal(result.flows[0].amount,-20000000);
-  assert.equal(result.accountReport!.blocked,30000000);
-  assert.equal(result.days[0].contributionBlocked,30000000);
+test('ISA 초기 투자금 1억 1천만원을 거래와 현금흐름에 전액 반영',()=>{
+  const result=runBacktest(data(['2026-11-02','2026-11-03']),{start:'2026-11-02',end:'2026-11-03',account:'isa',strategy:{kind:'hold',capital:110000000}});
+  assert.equal(result.days[0].deposited,110000000);
+  assert.equal(result.days[0].quantity,11000);
+  assert.equal(result.flows[0].amount,-110000000);
+  assert.equal(result.accountReport!.blocked,0);
+  assert.equal(result.accountReport!.annualContributions[0].available,Infinity);
+  assert.equal(result.days[0].contributionBlocked,0);
   assert(result.metrics.cagr.available); near(result.metrics.cagr.value,0);
 });
-test('월 적립 한도 소진 후 다음 해의 새 예정납입만 승인',()=>{
-  const result=runBacktest(data(['2026-11-02','2026-12-01','2027-01-04']),{start:'2026-11-02',end:'2027-01-04',account:'isa',strategy:{kind:'dca',contribution:20000000,interval:'monthly'}});
-  assert.deepEqual(result.days.map(day=>day.contribution),[20000000,0,20000000]);
-  assert.equal(result.days.at(-1)!.deposited,40000000);
-  assert.equal(result.accountReport!.blocked,20000000);
-  assert.deepEqual(result.flows.map(flow=>flow.amount),[-20000000,-20000000]);
+test('ISA 월 적립은 연도 경계와 누적 금액에 관계없이 전액 반영',()=>{
+  const result=runBacktest(data(['2026-11-02','2026-12-01','2027-01-04']),{start:'2026-11-02',end:'2027-01-04',account:'isa',strategy:{kind:'dca',contribution:40000000,interval:'monthly'}});
+  assert.deepEqual(result.days.map(day=>day.contribution),[40000000,40000000,40000000]);
+  assert.equal(result.days.at(-1)!.deposited,120000000);
+  assert.equal(result.accountReport!.blocked,0);
+  assert.deepEqual(result.flows.map(flow=>flow.amount),[-40000000,-40000000,-40000000]);
 });
-test('VR초기배분은 승인 초기금 기준, 주기 적립도 같은 한도 원장을 통과',()=>{
+test('ISA VR 초기 투자와 주기 적립에 요청액 전액 반영',()=>{
   const strategy={kind:'vr' as const,capital:30000000,mode:'accumulate' as const,advanced:false,initialStockFraction:.9,initialValue:0,gradient:10,annualGradientIncrease:1,band:.15,cycleDays:14,poolUse:.75,flowAmount:250000,flowDays:14,tick:5};
   const result=runBacktest(data(['2026-11-02','2026-11-16']),{start:'2026-11-02',end:'2026-11-16',account:'isa',strategy});
-  assert.equal(result.days[0].stock,18000000); assert.equal(result.days[0].cash,2000000);
-  assert.equal(result.days[1].deposited,20000000);
+  assert.equal(result.days[0].stock,27000000); assert.equal(result.days[0].cash,3000000);
+  assert.equal(result.days[1].deposited,30250000);
   assert.equal(result.days[1].contributionRequested,250000);
-  assert.equal(result.days[1].contributionBlocked,250000);
-  const state=result.days[1].strategyState;assert(state?.kind==='vr');near(state.value,18200000);
+  assert.equal(result.days[1].contributionBlocked,0);
+  const state=result.days[1].strategyState;assert(state?.kind==='vr');near(state.value,27550000);
 });
 test('계좌 불가 상품과 잘못된 인출 일정은 엔진 실행 전 거부',()=>{
   const source=data(['2026-11-02']);

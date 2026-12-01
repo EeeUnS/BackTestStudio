@@ -24,7 +24,7 @@ export function accountEligibility(symbol: string, account: AccountKind) {
   if (account === 'pension' && instrument.leverage !== 1) {
     return { allowed: false, reason: '연금저축에서는 레버리지 ETF를 매수할 수 없습니다.' };
   }
-  return { allowed: true, reason: account === 'isa' ? '일반형 · 신규 개설 · 납입한도 적용' : '세액공제 안 받음 · 신규 개설 · 전액 중도인출 모형' };
+  return { allowed: true, reason: account === 'isa' ? '일반형 · 신규 개설 · 백테스트 납입한도 없음' : '세액공제 안 받음 · 신규 개설 · 전액 중도인출 모형' };
 }
 export function validateWithdrawalDraft(date: string, amount: string): string | undefined {
   if (!isDate(date)) { return '올바른 인출 요청일을 입력하세요.'; }

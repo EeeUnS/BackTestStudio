@@ -62,7 +62,7 @@ test('계좌 변경과 인출 일정 변경은 서로 다른 실행기를 사용
   const data=market(true,[10000,20000,20000,20000,20000,20000]);const session=createCalculationSession();session.load(data);
   const value:CalculationRequest={...request(data),strategy:{kind:'hold',capital:30000000},tax:{...tax,enabled:false}};
   const general=session.run(value);near(general.result.accountReport!.approved,30000000);
-  const isa=session.run({...value,account:'isa',tax:{...tax,enabled:false,account:'isa'}});assert(!isa.cached);near(isa.result.accountReport!.approved,20000000);near(isa.result.accountReport!.blocked,10000000);
+  const isa=session.run({...value,account:'isa',tax:{...tax,enabled:false,account:'isa'}});assert(!isa.cached);near(isa.result.accountReport!.approved,30000000);near(isa.result.accountReport!.blocked,0);
   const pension=session.run({...value,account:'pension',tax:{...tax,enabled:false,account:'pension'}});assert(!pension.cached);near(pension.result.accountReport!.approved,18000000);near(pension.result.accountReport!.blocked,12000000);
   const original=session.run(value);assert(original.cached);assert.deepEqual(original.result,general.result);
   const schedule=[{id:'withdraw-a',date:'2025-01-03',amount:1000000,currency:'KRW' as const}];

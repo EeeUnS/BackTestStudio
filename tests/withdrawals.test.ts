@@ -50,7 +50,7 @@ test('자산 전부 매도해도 부족하면 미지급액 표시·차입 없음
   assert.equal(row.soldQuantity,10);assert.equal(row.grossPaid,1000);assert.equal(row.unpaid,1000);assert.equal(row.pending,false);
   assert.equal(result.days.at(-1)!.total,0);assert.equal(result.days.at(-1)!.cash,0);near(result.metrics.twr,0);
 });
-test('ISA중간 인출은 납입원금까지만, 매도·인출이 납입한도를 복원하지 않음',()=>{
+test('납입한도 없는 ISA의 중간 인출은 납입원금까지만 허용',()=>{
   const controller=createAccountController({kind:'isa',openedAt:'2026-01-02',currency:'KRW',symbol:'133690.KS',requests:[schedule('2026-01-05',1500,'KRW')]});
   const account=createAccount();deposit(account,controller.depositApproval('2026-01-02',1000,'initial'));buy(account,100,1000);
   controller.process(account,bar('2026-01-05',200));
@@ -58,7 +58,7 @@ test('ISA중간 인출은 납입원금까지만, 매도·인출이 납입한도�
   const report=controller.report('2026-01-07');
   assert.equal(report.withdrawals[0].allowed,1000);assert.equal(report.withdrawals[0].restricted,500);
   assert.equal(report.withdrawals[0].soldQuantity,5);assert.equal(report.withdrawnGross,1000);
-  assert.equal(report.principalRemaining,0);assert.equal(controller.contributions.remaining('2026-01-08'),19999000);
+  assert.equal(report.principalRemaining,0);assert.equal(controller.contributions.remaining('2026-01-08'),Infinity);
 });
 test('연금저축 중간 인출의 비공제 원금 우선·수익 과세·실제net 현금흐름',()=>{
   const data=source([bar('2026-01-02'),...['2026-01-05','2026-01-06','2026-01-07','2026-01-08','2026-01-09','2026-01-12'].map(date=>bar(date,200))],'KRW');

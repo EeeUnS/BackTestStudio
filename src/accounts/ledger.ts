@@ -22,13 +22,10 @@ export function validateAccountChoice(kind: AccountKind, currency: 'USD' | 'KRW'
 export function createContributionLedger(kind: AccountKind, openedAt: string) {
   if (!isDate(openedAt)) { throw new Error('계좌 개설일 오류입니다.'); }
   const entries: ContributionEntry[] = [];
-  const openedYear = Number(openedAt.slice(0,4));
   function remaining(date: string) {
     const year = Number(date.slice(0,4));
     if (!isDate(date) || date < openedAt) { throw new Error('납입일은 개설일 이후여야 합니다.'); }
-    if (kind === 'general') { return Infinity; }
-    const approved = entries.reduce((sum,entry)=>sum+entry.approved,0);
-    if (kind === 'isa') { return Math.max(0, Math.min(TAX_POLICY.isaLifetimeLimit, TAX_POLICY.isaAnnualLimit*(year-openedYear+1))-approved); }
+    if (kind !== 'pension') { return Infinity; }
     return Math.max(0,TAX_POLICY.pensionAnnualLimit-entries.filter(entry=>Number(entry.date.slice(0,4))===year).reduce((sum,entry)=>sum+entry.approved,0));
   }
   function approve(date: string, requested: number, source: ContributionEntry['source']) {
@@ -182,7 +179,7 @@ export function createAccountController(options: {
     const annualContributions=[...new Set(included.map(entry=>Number(entry.date.slice(0,4))))].sort((a,b)=>a-b).map(year=>{
       const entries=included.filter(entry=>Number(entry.date.slice(0,4))===year);
       const before=included.filter(entry=>Number(entry.date.slice(0,4))<year).reduce((sum,entry)=>sum+entry.approved,0);
-      return {year,available:kind==='general'?0:kind==='isa'?Math.max(0,Math.min(TAX_POLICY.isaLifetimeLimit,TAX_POLICY.isaAnnualLimit*(year-Number(openedAt.slice(0,4))+1))-before):TAX_POLICY.pensionAnnualLimit,
+      return {year,available:kind==='general'?0:kind==='isa'?Infinity:TAX_POLICY.pensionAnnualLimit,
         requested:entries.reduce((sum,entry)=>sum+entry.requested,0),approved:entries.reduce((sum,entry)=>sum+entry.approved,0),blocked:entries.reduce((sum,entry)=>sum+entry.blocked,0),
         cumulativeApproved:before+entries.reduce((sum,entry)=>sum+entry.approved,0)};
     });

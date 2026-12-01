@@ -1,8 +1,8 @@
 export const TAX_POLICY = {
-  version: 'KR-resident-fixed-2026-11-15-isa-zero-v2', asOf: '2026-11-15',
+  version: 'KR-resident-fixed-2026-11-15-isa-zero-v3', asOf: '2026-11-15',
   overseasDeduction: 2500000, overseasRate: 0.22, domesticRate: 0.154,
   // User-defined simulation override; this is not the statutory ISA exemption.
-  isaDeduction: 0, isaRate: 0.099, isaAnnualLimit: 20000000, isaLifetimeLimit: 100000000, isaYears: 3,
+  isaDeduction: 0, isaRate: 0.099, isaYears: 3,
   pensionAnnualLimit: 18000000, pensionWithdrawalRate: 0.165,
   usSettlementDays: 1, krSettlementDays: 2,
   sources: [
