@@ -19,7 +19,8 @@ export function useTaxBasis(data:MarketData|undefined,enabled:boolean) {
       if(import.meta.env.MODE==='pages'&&response.status===404)throw new Error('배포 데이터에 이 종목의 과표기준가격이 없어 세금을 계산할 수 없습니다.');
       const body=await response.json();if(!response.ok)throw new Error(body.error??`HTTP ${response.status}`);
       const next=validateTaxBasis(body.data);if(next.symbol!==data.symbol)throw new Error('과표기준가격의 종목이 선택 종목과 다릅니다.');
-      if(!abort.signal.aborted){setValue({...next,warnings:[...next.warnings??[],...(body.stale?['24시간 이상 지난 과표기준가격 캐시입니다.']:[])]});loaded.current=revision;}
+      const stale = body.stale || Date.now() - Date.parse(next.fetchedAt) >= 86400000;
+      if(!abort.signal.aborted){setValue({...next,warnings:[...next.warnings??[],...(stale?[`이전 검증본의 과표기준가격을 사용합니다. 최신 공시일은 ${next.points.at(-1)!.date}입니다.`]:[])]});loaded.current=revision;}
     }catch(cause){if(!abort.signal.aborted)setError(cause instanceof Error?cause.message:'과표기준가격 조회 실패');}
     finally{if(!abort.signal.aborted)setLoading(false);}})();
     return()=>abort.abort();

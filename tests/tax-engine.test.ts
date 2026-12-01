@@ -112,6 +112,16 @@ test('국내ETF 실제차익·과표증분의 작은 양수에15.4% 적용·자�
   assert.equal(analyzeTax(result,data,options).status,'unavailable');
   const loss=sellAll(fixture('KRW',1000,10,5));near(analyzeTax(loss.result,loss.data,options).accrued,0);
 });
+test('과표 공시가 늦으면 누락 매도일과 최신 공시일을 표시하고 연금 정산은 과표 없이 계산', () => {
+  const { result, data } = fixture('KRW', 10000000, 10000, 20000, 'isa');
+  const incomplete = basis();
+  incomplete.points.pop();
+  const report = analyzeTax(result, data, { ...options, account: 'isa' }, undefined, incomplete);
+  assert.equal(report.status, 'unavailable');
+  assert.match(report.reason!, /2025-01-06.*2025-01-02/);
+  const pension = fixture('KRW', 10000000, 10000, 20000, 'pension');
+  near(analyzeTax(pension.result, pension.data, { ...options, account: 'pension' }).accrued, 1650000);
+});
 test('ISA는가입일부터3년·결제후정산하고사용자지정공제0원으로수익전체과세',()=>{
   const {result,data}=fixture('KRW',10000000,10000,20000,'isa');
   const report=analyzeTax(result,data,{...options,account:'isa'},undefined,basis('133690.KS',10000,20000));

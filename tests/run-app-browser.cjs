@@ -42,6 +42,11 @@ async function run() {
     const waitFor=async expression=>{for(let i=0;i<150;i++){if(await evaluate(expression)){return;}await delay(50);}throw new Error('조건 대기 시간 초과: '+expression+' '+JSON.stringify(await evaluate("({status:document.querySelector('.calculation-status')?.textContent,input:document.querySelector('input[aria-label=\"회당 납입금\"]')?.value,delay:window.__delayNextReply,scheduled:window.__delayedReplyScheduled,worker:String(window.Worker).slice(0,100)})")));};
     await command('Page.enable');
     await command('Page.addScriptToEvaluateOnNewDocument',{source:`
+      const FixtureDate = Date;
+      window.Date = class extends FixtureDate {
+        constructor(...args) { super(...(args.length ? args : ['2026-01-02T12:00:00Z'])); }
+        static now() { return FixtureDate.parse('2026-01-02T12:00:00Z'); }
+      };
       new MutationObserver(() => {
         if (!window.__firstMetricsAt && document.querySelector('.metric strong')?.textContent !== '—' && document.querySelector('.metric strong')) { window.__firstMetricsAt = performance.now(); }
         if (!window.__firstTradesAt && document.querySelector('.trades tbody tr')) { window.__firstTradesAt = performance.now(); }

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { instrumentFor, isDate } from '../src/data/market.ts';
 import { validateTaxBasis } from '../src/data/taxBasis.ts';
@@ -39,5 +40,34 @@ export async function fetchTaxBasis(symbol:string) {
   return parseTaxBasis(await response.text(),symbol,url);
 }
 export function createTaxBasisStore(directory:string,provider=fetchTaxBasis) {
-  return createDataStore(join(directory,'tax-basis'),{validateKey:key=>{taxBasisSource(key);},validate:validateTaxBasis,fetch:provider,identity:(data,key)=>data.symbol===key});
+  return createDataStore(join(directory,'tax-basis'),{validateKey:key=>{taxBasisSource(key);},validate:validateTaxBasis,fetch:provider,identity:(data,key)=>data.symbol===key,maxAgeMs:86400000});
+}
+
+export async function loadPublishedTaxBasis(store: ReturnType<typeof createTaxBasisStore>, symbol: string, refresh: boolean) {
+  if (refresh) {
+    try {
+      return await store.get(symbol, true);
+    } catch (error) {
+      console.warn(`Tax basis refresh failed for ${symbol}:`, error);
+    }
+  }
+
+  const source = taxBasisSource(symbol);
+  const cached = await store.read(symbol).catch(error => {
+    console.warn(`Tax basis cache validation failed for ${symbol}:`, error);
+    return undefined;
+  });
+  const file = new URL(`./data/tax-basis/${symbol}.json`, import.meta.url);
+  const content = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT' && cached) return undefined;
+    throw error;
+  });
+  const snapshot = content === undefined ? undefined : validateTaxBasis(JSON.parse(content));
+  if (snapshot && (snapshot.symbol !== symbol || !snapshot.source.startsWith(`${source}&`))) {
+    throw new Error(`Invalid published tax basis snapshot for ${symbol}`);
+  }
+  const fallback = cached && (!snapshot || Date.parse(cached.fetchedAt) >= Date.parse(snapshot.fetchedAt)) ? cached : snapshot;
+  if (!fallback) throw new Error(`Missing validated tax basis data for ${symbol}`);
+  if (refresh) console.warn(`Using validated tax basis fallback for ${symbol} through ${fallback.points.at(-1)!.date}`);
+  return { data: fallback, cache: 'cached' as const, stale: refresh || Date.now() - Date.parse(fallback.fetchedAt) >= 86400000 };
 }

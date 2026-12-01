@@ -69,7 +69,8 @@ function calculate(result:BacktestResult,data:TaxExecutionData,options:TaxOption
   if(needsLiquidation&&final.quantity>0)selectedTrades.push({date:result.end,side:'SELL',price:final.stock/final.quantity,quantity:final.quantity,amount:final.stock,realized:final.unrealized,reason:'종료 전량 매도 가정',hypothetical:true});
   const lots=createTaxLots(domestic?'average':options.costMethod);
   const splits=data.splits.filter(split=>split.date>=result.start&&split.date<=result.end).toSorted((a,b)=>a.date.localeCompare(b.date));let splitIndex=0;
-  let unknownBasis=false;let totalTaxable=0;const rawRows=new Map<number,AnnualTaxRow>();
+  let missingBasisSale: string | undefined;
+  let totalTaxable=0;const rawRows=new Map<number,AnnualTaxRow>();
   function yearRow(year:number,kind:AnnualTaxRow['kind']) {
     let row=rawRows.get(year);if(!row){row={year,profit:0,loss:0,net:0,deduction:0,taxable:0,tax:0,paid:0,unpaid:0,paymentDate:'',kind,estimated:false};rawRows.set(year,row);}return row;
   }
@@ -92,7 +93,7 @@ function calculate(result:BacktestResult,data:TaxExecutionData,options:TaxOption
       row.profit+=Math.max(0,realized);row.loss+=Math.min(0,realized);row.net+=realized;row.estimated ||= entry.estimated;
       if(domestic){
         if(realized<=0){entry.taxable=options.account==='isa'?realized:0;}
-        else if(basis===undefined||removed.basisCost===undefined){unknownBasis=true;}
+        else if(basis===undefined||removed.basisCost===undefined){missingBasisSale ??= trade.date;}
         else entry.taxable=Math.min(realized,Math.max(0,basis*trade.quantity-removed.basisCost));
         if(entry.taxable!==undefined){totalTaxable+=entry.taxable;row.taxable+=Math.max(0,entry.taxable);}
         if(options.account==='general'&&entry.taxable!==undefined){
@@ -105,7 +106,11 @@ function calculate(result:BacktestResult,data:TaxExecutionData,options:TaxOption
     report.trades.push(entry);
   }
   const accountReport=(result as BacktestResult&{accountReport?:{principalRemaining:number;withdrawalTax:number;withdrawnGross:number;withdrawnNet:number;openedAt:string;withdrawals?:{tax:number;paidDate?:string;payments?:{date:string;tax:number}[]}[]}}).accountReport;
-  if(domestic&&options.account!=='pension'&&unknownBasis)throw new Error('양(+)의 매도차익이 있으나 해당 취득·매도일 과표기준가격이 없습니다. 세금을0으로 대체하지 않습니다.');
+  if(domestic&&options.account!=='pension'&&missingBasisSale){
+    const latest = taxBasis?.points.at(-1)?.date;
+    const coverage = latest ? ` 확보된 최신 과표기준가격은 ${latest}입니다.` : '';
+    throw new Error(`${missingBasisSale} 매도차익 계산에 필요한 취득일 또는 매도일 과표기준가격이 없습니다.${coverage}`);
+  }
   if(options.account==='general'&&!domestic){
     for(const row of rawRows.values()){
       row.deduction=Math.min(Math.max(0,row.net),TAX_POLICY.overseasDeduction);row.taxable=Math.max(0,row.net-row.deduction);row.tax=row.taxable*TAX_POLICY.overseasRate;

@@ -6,7 +6,7 @@ import { createMarketStore } from './cache.ts';
 import { createFxStore } from './fxCache.ts';
 import { createReferenceStore } from './referenceCache.ts';
 import { createEstimateStore, supportsEstimate } from './estimateCache.ts';
-import { createTaxBasisStore } from './taxBasis.ts';
+import { createTaxBasisStore, loadPublishedTaxBasis } from './taxBasis.ts';
 import { fetchMarketUpdate } from './marketUpdate.ts';
 
 const [mode, cacheDirectory = 'cache', outputDirectory = 'dist/data'] = process.argv.slice(2);
@@ -31,28 +31,28 @@ async function load<T extends { fetchedAt: string }>(
   return data;
 }
 
-const files = new Map<string, { fetchedAt: string }>();
-files.set('fx/USD-KRW', await load(fx, 'USD-KRW'));
+const files = new Map<string, { data: { fetchedAt: string }; stale: boolean }>();
+function add(name: string, data: { fetchedAt: string }, stale = false) {
+  files.set(name, { data, stale });
+}
+add('fx/USD-KRW', await load(fx, 'USD-KRW'));
 for (const id of referenceIds) {
   const data = await load(references, id);
-  if (id === 'NDX') files.set(`reference/${id}`, data);
+  if (id === 'NDX') add(`reference/${id}`, data);
 }
 
 for (const { symbol, currency } of instruments) {
-  files.set(`market/${symbol}`, await load(markets, symbol));
+  add(`market/${symbol}`, await load(markets, symbol));
   if (currency === 'KRW') {
-    try {
-      files.set(`tax-basis/${symbol}`, await load(taxes, symbol));
-    } catch (error) {
-      console.warn(`Skipping tax basis for ${symbol}:`, error);
-    }
+    const { data, stale } = await loadPublishedTaxBasis(taxes, symbol, refresh);
+    add(`tax-basis/${symbol}`, data, stale);
   }
-  if (supportsEstimate(symbol)) files.set(`estimate/${symbol}`, (await estimates.get(symbol)).data);
+  if (supportsEstimate(symbol)) add(`estimate/${symbol}`, (await estimates.get(symbol)).data);
 }
 
-for (const [name, data] of files) {
+for (const [name, { data, stale }] of files) {
   const file = resolve(outputDirectory, `${name}.json`);
   await mkdir(resolve(file, '..'), { recursive: true });
-  await writeFile(file, JSON.stringify({ data, cache: 'cached', stale: false }));
+  await writeFile(file, JSON.stringify({ data, cache: 'cached', stale }));
 }
 console.log(`Exported ${files.size} static data files to ${outputDirectory}`);

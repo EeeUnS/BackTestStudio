@@ -24,7 +24,7 @@ async function run() {
     const pages=await(await fetch(`http://127.0.0.1:${new URL(endpoint).port}/json/list`)).json();
     socket=new WebSocket(pages.find(page=>page.type==='page').webSocketDebuggerUrl);
     await new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true});});
-    let sequence=0;const pending=new Map();const errors=[];const requests={market:0,fx:0,basis:0};let failBasis=false;
+    let sequence=0;const pending=new Map();const errors=[];const requests={market:0,fx:0,basis:0};let failBasis=false;let lagBasis=false;
     const command=(method,params={})=>new Promise((resolve,reject)=>{const id=++sequence;pending.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}));});
     socket.addEventListener('message',event=>{
       const message=JSON.parse(event.data);
@@ -32,7 +32,7 @@ async function run() {
         const url=new URL(message.params.request.url);const symbol=url.searchParams.get('symbol')??'TQQQ';
         let data,status=200;
         if(url.pathname==='/api/fx'){requests.fx++;data=fxFixture;}
-        else if(url.pathname==='/api/tax-basis'){requests.basis++;data=basisFixture(symbol);if(failBasis)status=503;}
+        else if(url.pathname==='/api/tax-basis'){requests.basis++;data=basisFixture(symbol);if(lagBasis)data.points.pop();if(failBasis)status=503;}
         else {requests.market++;data=marketFixture(symbol);}
         void command('Fetch.fulfillRequest',{requestId:message.params.requestId,responseCode:status,responseHeaders:[{name:'Content-Type',value:'application/json'}],body:Buffer.from(JSON.stringify(status===503?{error:'과표 테스트 HTTP 503'}:{data,cache:'cached',stale:false})).toString('base64')});
       }
@@ -51,6 +51,10 @@ async function run() {
     async function newResult(before,condition='true') {await waitFor(`window.__phaseReplies.length>${before} && (${condition}) && document.querySelector('.calculation-status').textContent.includes('거래일')`);}
     async function symbol(value) {await select('종목',value);await waitFor(`document.querySelector('[aria-label="종목"]').value===${JSON.stringify(value)} && document.querySelector('.symbol-line strong')?.textContent===${JSON.stringify(value)}`);}
     await command('Page.enable');await command('Runtime.enable');
+    await command('Page.addScriptToEvaluateOnNewDocument',{source:`const FixtureDate = Date; window.Date = class extends FixtureDate {
+      constructor(...args) { super(...(args.length ? args : ['2026-01-03T12:00:00Z'])); }
+      static now() { return FixtureDate.parse('2026-01-03T12:00:00Z'); }
+    };`});
     await command('Page.addScriptToEvaluateOnNewDocument',{source:`window.__phaseRuns=[];window.__phaseReplies=[];const NativeWorker=window.Worker;window.Worker=class extends NativeWorker {postMessage(message){if(message.kind==='run')window.__phaseRuns.push(message);super.postMessage(message);}set onmessage(handler){super.onmessage=event=>{if(event.data.kind==='result'){window.__phaseLastReply=event.data;window.__phaseReplies.push(event.data);}handler.call(this,event);};}};`});
     await command('Fetch.enable',{patterns:[{urlPattern:'*/api/market*'},{urlPattern:'*/api/fx*'},{urlPattern:'*/api/tax-basis*'}]});
     await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});
@@ -120,6 +124,28 @@ async function run() {
     assert(curveDay,JSON.stringify(curveQuote));
     assert(curveQuote.text.includes(new Intl.NumberFormat('ko-KR',{style:'currency',currency:'KRW',maximumFractionDigits:0}).format(curveDay.accountValue)),JSON.stringify({curveQuote,curveDay}));
     pass('과표기준가격 실패 시 계산 불가 사유·세금0 오표시 방지·재조회 복구');
+
+    lagBasis=true;
+    await symbol('225040.KS');
+    assert(await evaluate(`document.querySelector('.phase2-report details').open`));
+    await waitFor(`document.querySelector('[aria-label="종료일"]')?.value==='2025-06-03'`);
+    await evaluate(`document.querySelector('.run').click()`);
+    await ready();
+    assert.equal((await result()).end,'2025-06-03');
+    assert((await result()).tax.accrued>0);
+    await input('종료일','2026-01-02');
+    await waitFor(`window.__phaseLastReply.result.tax.reason?.includes('2026-01-02')`);
+    before=await replyNumber();
+    await clickText('이 거래일로 종료일 설정');
+    await newResult(before,`window.__phaseLastReply.result.end==='2025-06-03'`);
+    await ready();
+    assert((await result()).tax.accrued>0);
+    before=await replyNumber();
+    await evaluate(`document.querySelector('[aria-label="중개형 ISA · 일반형"]').click()`);
+    await newResult(before,`window.__phaseLastReply.result.tax.account==='isa'`);
+    await ready();
+    assert((await result()).tax.settlement.tax>0);
+    pass('TIGER 미국S&P500레버리지 일반계좌·ISA 세액 표시 및 공시 지연 종료일 조정');
 
     await fs.mkdir('work',{recursive:true});
     for(const width of [1440,375]) {

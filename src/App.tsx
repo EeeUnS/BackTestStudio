@@ -69,7 +69,8 @@ function Workspace({ symbol, response, loading, error, onSymbol, phaseSettings,o
   const data = response?.data;
   const isQqq5 = symbol === 'QQQ5.L';
   const accountValid=isQqq5 || phaseSettings.account!==''&&accountEligibility(symbol,phaseSettings.account).allowed;
-  const taxBasis=useTaxBasis(data,phaseSettings.taxEnabled&&instrument.currency==='KRW');
+  const needsTaxBasis = phaseSettings.taxEnabled && accountValid && instrument.currency === 'KRW' && phaseSettings.account !== 'pension';
+  const taxBasis = useTaxBasis(data, needsTaxBasis);
   const [estimatedEnabled, setEstimatedEnabled] = useState(false);
   const estimated = useEstimate(data, estimatedEnabled);
   const estimate = estimated.model;
@@ -147,7 +148,7 @@ function Workspace({ symbol, response, loading, error, onSymbol, phaseSettings,o
   const [contribution, setContribution] = useState(instrument.currency === 'USD' ? '250' : '250000');
   const [interval, setInterval] = useState<'weekly' | 'biweekly' | 'monthly'>('monthly');
   const [start, setStart] = useState('');
-  const [end, setEnd] = useState('');
+  const [endOverride, setEnd] = useState<string>();
   const [holdingYears, setHoldingYears] = useState(20);
   const [fixedHolding, setFixedHolding] = useState(false);
   const [holdingMessage, setHoldingMessage] = useState('');
@@ -161,6 +162,13 @@ function Workspace({ symbol, response, loading, error, onSymbol, phaseSettings,o
   const lastDate = data?.bars.at(-1)?.date ?? '';
   const marketToday = new Intl.DateTimeFormat('en-CA', { timeZone: instrument.zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   const rangeEnd = marketToday < lastDate ? lastDate : marketToday;
+  const latestTaxDate = useMemo(() => {
+    if (!data || !taxBasis.data) return undefined;
+    const dates = new Set(taxBasis.data.points.map(point => point.date));
+    return data.bars.findLast(bar => dates.has(bar.date))?.date;
+  }, [data, taxBasis.data]);
+  const defaultTaxEnd = latestTaxDate && latestTaxDate < lastDate && latestTaxDate >= start ? latestTaxDate : undefined;
+  const end = endOverride ?? defaultTaxEnd ?? rangeEnd;
   const calculationEnd = end > lastDate ? lastDate : end;
   useEffect(() => {
     setActive(false);
@@ -169,7 +177,7 @@ function Workspace({ symbol, response, loading, error, onSymbol, phaseSettings,o
     const date = new Date(marketToday);
     date.setUTCFullYear(date.getUTCFullYear() - 5);
     setStart([data.bars[0].date, date.toISOString().slice(0, 10), latest].sort()[1]);
-    setEnd(rangeEnd);
+    setEnd(undefined);
   }, [data]);
   useEffect(() => { if (firstDate) { setStart(value => value && value < firstDate ? firstDate : value); } }, [firstDate]);
   const request = useMemo<CalculationRequest | undefined>(() => {
@@ -188,6 +196,7 @@ function Workspace({ symbol, response, loading, error, onSymbol, phaseSettings,o
   }, [active, data, start, end, calculationEnd, kind, capital, contribution, interval, run, splits, target, reinvestment, tick, vrMode, vrAdvanced, vrStock, vrValue, vrGradient, vrAnnual, vrBand, vrCycle, vrPool, vrFlow, vrFlowDays, vrWithdrawalStart, vrTick, fxEnabled, fxData, instrument.currency,phaseSettings,withdrawals,accountValid,usesNasdaq,nasdaq,isQqq5]);
   const calculation = useBacktest(data, request, fxData, estimate,taxBasis.data, usesNasdaq ? nasdaq?.data : undefined);
   const result = calculation.result;
+  const taxDataError = result?.tax?.status === 'unavailable' && (instrument.currency === 'USD' ? fxError : taxBasis.error);
   const timelineEvents=useMemo<TimelineEvent[]>(()=>[
     ...(result?.accountReport?.withdrawals.flatMap(request=>request.payments.filter(payment=>payment.gross>0).map(payment=>({date:payment.date,label:'인출 지급',color:'#7456b2'})))??[]),
     ...(phaseSettings.taxEnabled?result?.tax?.events.filter(event=>event.amount!==0&&event.date<=result.end).map(event=>({date:event.date,label:event.kind==='accrual'?'세금 발생':event.kind==='settlement'?'계좌 정산':'세금 납부',color:'#b47a26'}))??[]:[]),
@@ -223,7 +232,7 @@ function Workspace({ symbol, response, loading, error, onSymbol, phaseSettings,o
     const date = new Date(rangeEnd);
     date.setUTCFullYear(date.getUTCFullYear() - years);
     setStart(years === 0 ? firstDate : [firstDate, date.toISOString().slice(0, 10), lastDate].sort()[1]);
-    setEnd(rangeEnd);
+    setEnd(undefined);
   }
   function movePeriod(amount: number) {
     if (!data) { return; }
@@ -305,7 +314,7 @@ function Workspace({ symbol, response, loading, error, onSymbol, phaseSettings,o
         </div>}
         {isQqq5 ? <p className="hint">QQQ5는 USD 기준 세전 일반계좌 백테스트를 지원합니다.</p> : <Phase2Settings symbol={symbol} currency={instrument.currency} value={phaseSettings} onChange={onPhaseSettings} />}
         {!isQqq5 && phaseSettings.taxEnabled && <div className="phase-data-controls">
-          {instrument.currency === 'KRW' && <button type="button" disabled={taxBasis.loading} onClick={taxBasis.refresh}>과표기준가격 다시 조회</button>}
+          {needsTaxBasis && <button type="button" disabled={taxBasis.loading} onClick={taxBasis.refresh}>과표기준가격 다시 조회</button>}
           <a href="#withdrawals-panel">중간 인출 일정 ↓</a>
         </div>}
         <div className="data-options">
@@ -350,9 +359,11 @@ function Workspace({ symbol, response, loading, error, onSymbol, phaseSettings,o
         {data && <><PriceChart data={data} estimate={estimate} result={result} markers={markers} start={start} end={end} onInspect={inspect} accountDate={account?.date} events={timelineEvents} onRange={changeRange} />
           <HistoryNavigator data={timelineData} start={start} end={end} onRange={changeRange} />
           <div className="period-controls"><div className="quick-periods">{[1, 3, 5, 10, 0].map(years => <button key={years} onClick={() => { quickPeriod(years); }}>{years ? `${years}년` : '전체'}</button>)}</div>
-            {requestedQuickStart && requestedQuickStart < firstDate && start === firstDate && end === rangeEnd && <p className="hint" role="status">요청한 {quickYears}년의 시작일 {requestedQuickStart}보다 현재 데이터가 늦게 시작하므로 {firstDate}부터 선택했습니다. {estimate ? '확보된 기초지수·환율·거래일 이전의 추정 가격은 생성하지 않습니다.' : '현재 실제 시세만 사용 중입니다. 추정 데이터 포함을 선택하면 확보 가능한 상장 전 구간을 추가합니다.'}</p>}
-            <div className="date-fields"><label>시작일<input aria-label="시작일" type="date" min={firstDate} max={end && end < lastDate ? end : lastDate} value={start} onChange={event => { changeRange(event.target.value, end); }} /></label><label>종료일<input aria-label="종료일" type="date" min={start || firstDate} max={rangeEnd} value={end} disabled={holdingPreview && fixedHolding} onChange={event => { changeRange(start, event.target.value); }} /></label></div>
+            {requestedQuickStart && requestedQuickStart < firstDate && start === firstDate && endOverride === undefined && <p className="hint" role="status">요청한 {quickYears}년의 시작일 {requestedQuickStart}보다 현재 데이터가 늦게 시작하므로 {firstDate}부터 선택했습니다. {estimate ? '확보된 기초지수·환율·거래일 이전의 추정 가격은 생성하지 않습니다.' : '현재 실제 시세만 사용 중입니다. 추정 데이터 포함을 선택하면 확보 가능한 상장 전 구간을 추가합니다.'}</p>}
+            <div className="date-fields"><label>시작일<input aria-label="시작일" type="date" min={firstDate} max={end && end < lastDate ? end : lastDate} value={start} onChange={event => { if (holdingPreview && fixedHolding) changeRange(event.target.value, end); else setStart(event.target.value); }} /></label><label>종료일<input aria-label="종료일" type="date" min={start || firstDate} max={rangeEnd} value={end} disabled={holdingPreview && fixedHolding} onChange={event => { changeRange(start, event.target.value); }} /></label></div>
             {end > lastDate && <p className="hint">선택 종료일 {end} · 마지막 확정 일봉 {lastDate}까지 계산합니다.</p>}
+            {endOverride === undefined && defaultTaxEnd && <p className="hint" role="status">최신 일봉 {lastDate}의 과표기준가격을 아직 확보하지 못했습니다. 기본 종료일은 두 자료가 모두 있는 {defaultTaxEnd}입니다.</p>}
+            {latestTaxDate && calculationEnd > latestTaxDate && <p className="hint">시세와 과표기준가격이 모두 있는 최신 거래일은 {latestTaxDate}입니다. {latestTaxDate >= start && <button type="button" onClick={() => changeRange(start, latestTaxDate)}>이 거래일로 종료일 설정</button>}</p>}
             <div className="quick-periods"><button onClick={() => { movePeriod(-22); }}>← 22거래일</button><button onClick={() => { movePeriod(22); }}>22거래일 →</button><small>확대·이동은 표시만 변경합니다. 데이터가 부족한 빠른 기간은 실제 시작일까지만 선택합니다.</small></div>
           </div><div className="chart-meta">{firstDate} ~ {lastDate} · {timeline.length.toLocaleString()} 거래일 · {import.meta.env.MODE === 'pages' ? '배포 데이터' : response?.cache === 'cached' ? '파일 캐시' : '신규 조회'}{response?.stale ? (import.meta.env.MODE === 'pages' ? ' · 오래된 캐시' : ' · 최신 시세 조회 실패로 기존 캐시 표시') : ''}<br />거래소 기준일 {marketToday} · 마지막 일봉 {lastDate}<br />수집: {new Date(data.fetchedAt).toLocaleString('ko-KR')} · 버전 {data.version.slice(0, 12)} · 차트는 분할수정 가격, 거래 내역은 당시 체결 단위입니다.</div></>}
       </section>
@@ -377,9 +388,9 @@ function Workspace({ symbol, response, loading, error, onSymbol, phaseSettings,o
       {fxEnabled && instrument.currency === 'USD' && <KrwReport report={result?.krw} loading={fxLoading || calculation.status === 'working'} error={fxError || result?.krwError} accountDate={account?.date} onInspect={inspect} onRefresh={() => { setFxRevision(value => value + 1); }} />}
       <div className="calculation-status" role="status" aria-live="polite">{calculation.status === 'working' ? '선택 기간을 새로 계산하고 있습니다…' : calculation.status === 'error' ? calculation.error : result ? `${result.start} ~ ${result.end} · ${result.days.length.toLocaleString()} 거래일 · ${calculation.milliseconds?.toFixed(1)}ms${calculation.cached ? ' · 기본 계산 캐시' : ''}` : '기간과 설정을 확인하고 백테스트를 시작하세요.'}</div>
       <TradeHistory result={result} working={calculation.status === 'working'} currency={instrument.currency} onInspect={setInspected} />
-      {!isQqq5 && <Suspense fallback={<div className="empty">세금 보고서를 불러오고 있습니다.</div>}><Phase2Report initiallyOpen={instrument.currency === 'USD'} account={phaseSettings.account} report={result?.tax} accountReport={result?.accountReport} enabled={phaseSettings.taxEnabled}
+      {!isQqq5 && <Suspense fallback={<div className="empty">세금 보고서를 불러오고 있습니다.</div>}><Phase2Report initiallyOpen account={phaseSettings.account} report={result?.tax} accountReport={result?.accountReport} enabled={phaseSettings.taxEnabled}
         loading={calculation.status==='working'||(phaseSettings.taxEnabled&&(instrument.currency==='USD'?fxLoading:taxBasis.loading))}
-        error={!accountValid?'현재 종목에서 사용할 계좌를 다시 선택하세요.':calculation.error||(instrument.currency==='USD'?fxError:taxBasis.error)||undefined}
+        error={!accountValid?'현재 종목에서 사용할 계좌를 다시 선택하세요.':calculation.error||taxDataError||undefined}
         scenario={phaseSettings.scenario} onScenario={scenario=>onPhaseSettings({scenario})} onInspect={inspect} /></Suspense>}
       {(!isQqq5 || result?.comparison) && <section aria-label="중간 인출 일정과 실행 결과">
         <details className="section-disclosure"><summary>중간 인출 일정 · 실행 결과</summary><div className="section-disclosure-body">
